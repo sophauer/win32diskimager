@@ -1,5 +1,5 @@
 Image Writer for Microsoft Windows
-Release 1.0.0 - The "Holy cow, we made a 1.0 Release" release.
+Release 1.1.0 - Portable build; image files on a NAS / mapped network drive.
 ======
 About:
 ======
@@ -11,6 +11,8 @@ This utility can not write CD-ROMs.  USB Floppy is NOT supported at this time.
 
 Future releases and source code are available on our Sourceforge project:
 http://sourceforge.net/projects/win32diskimager/
+This fork (portable build, NAS / network drive support):
+https://github.com/sophauer/win32diskimager
 
 This program is Beta, and has no warranty. It may eat your files,
 call you names, or explode in a massive shower of code. The authors take

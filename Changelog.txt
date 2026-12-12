@@ -1,3 +1,12 @@
+Release 1.1.0
+=============
+Portable build with MSVC 2022 and Qt 6 (build-portable.bat): runs from any
+  folder without installation; settings are kept in Win32DiskImager.ini
+  next to the executable instead of the registry
+Image files on a NAS / network share, including network drives mapped only
+  for the normal (non-elevated) user, e.g. Z:\images\pi.img: Browse connects
+  the user's mapped network drives for the elevated program too
+
 Release 1.0.0
 =============
 Add Verify Image function
