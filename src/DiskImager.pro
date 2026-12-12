@@ -37,7 +37,8 @@ QMAKE_TARGET_COPYRIGHT = "Copyright (C) 2009-2017 Windows ImageWriter Team"
 HEADERS += disk.h\
            mainwindow.h\
            droppablelineedit.h \
-           elapsedtimer.h
+           elapsedtimer.h \
+           userfileaccess.h
 
 FORMS += mainwindow.ui
 
@@ -45,11 +46,22 @@ SOURCES += disk.cpp\
            main.cpp\
            mainwindow.cpp\
            droppablelineedit.cpp \
-           elapsedtimer.cpp
+           elapsedtimer.cpp \
+           userfileaccess.cpp
+
+# token / impersonation and network drive APIs (userfileaccess.cpp)
+LIBS += -ladvapi32 -luser32 -lmpr
 
 RESOURCES += gui_icons.qrc translations.qrc
 
 RC_FILE = DiskImager.rc
+
+win32-msvc* {
+    # The requireAdministrator manifest is already embedded by DiskImager.rc;
+    # the linker must not add (or write out) a second one.
+    CONFIG -= embed_manifest_exe
+    QMAKE_LFLAGS += /MANIFEST:NO
+}
 
 LANGUAGES  = es\
              it\

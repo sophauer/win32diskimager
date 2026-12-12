@@ -29,19 +29,23 @@
 #include <winioctl.h>
 #include "disk.h"
 #include "mainwindow.h"
+#include "userfileaccess.h"
 
-HANDLE getHandleOnFile(LPCWSTR filelocation, DWORD access)
+HANDLE getHandleOnFile(const QString &filelocation, DWORD access)
 {
     HANDLE hFile;
-    hFile = CreateFileW(filelocation, access, (access == GENERIC_READ) ? FILE_SHARE_READ : 0, NULL, (access == GENERIC_READ) ? OPEN_EXISTING:CREATE_ALWAYS, 0, NULL);
+    // also works for image files on a NAS / network drive that only the user's
+    // non-elevated session can reach (see userfileaccess.h)
+    hFile = openFileWithUserFallback(filelocation, access, (access == GENERIC_READ) ? FILE_SHARE_READ : 0, (access == GENERIC_READ) ? OPEN_EXISTING:CREATE_ALWAYS, 0);
     if (hFile == INVALID_HANDLE_VALUE)
     {
+        DWORD errorCode = GetLastError();
         wchar_t *errormessage=NULL;
-        ::FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER, NULL, GetLastError(), 0,
+        ::FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER, NULL, errorCode, 0,
                          (LPWSTR)&errormessage, 0, NULL);
         QString errText = QString::fromUtf16((const char16_t *)errormessage);
         QMessageBox::critical(MainWindow::getInstanceIfAvailable(), QObject::tr("File Error"), QObject::tr("An error occurred when attempting to get a handle on the file.\n"
-                                                              "Error %1: %2").arg(GetLastError()).arg(errText));
+                                                              "Error %1: %2").arg(errorCode).arg(errText));
         LocalFree(errormessage);
     }
     return hFile;
@@ -260,23 +264,24 @@ unsigned long long getFileSizeInSectors(HANDLE handle, unsigned long long sector
     return(retVal);
 }
 
-bool spaceAvailable(char *location, unsigned long long spaceneeded)
+bool spaceAvailable(const QString &directory, unsigned long long spaceneeded)
 {
-    ULARGE_INTEGER freespace;
-    BOOL bResult;
-    bResult = GetDiskFreeSpaceEx(location, NULL, NULL, &freespace);
-    if (!bResult)
+    unsigned long long freespace = 0;
+    // works for local drives, UNC paths and the user's mapped network drives
+    if (!getDiskFreeSpaceWithUserFallback(directory, &freespace))
     {
+        DWORD errorCode = GetLastError();
         wchar_t *errormessage=NULL;
-        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER, NULL, GetLastError(), 0, (LPWSTR)&errormessage, 0, NULL);
+        FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_ALLOCATE_BUFFER, NULL, errorCode, 0, (LPWSTR)&errormessage, 0, NULL);
         QString errText = QString::fromUtf16((const char16_t *)errormessage);
         QMessageBox::critical(MainWindow::getInstanceIfAvailable(), QObject::tr("Free Space Error"),
                               QObject::tr("Failed to get the free space on drive %1.\n"
                                           "Error %2: %3\n"
-                                          "Checking of free space will be skipped.").arg(location).arg(GetLastError()).arg(errText));
+                                          "Checking of free space will be skipped.").arg(QDir::toNativeSeparators(directory)).arg(errorCode).arg(errText));
+        LocalFree(errormessage);
         return true;
     }
-    return (spaceneeded <= freespace.QuadPart);
+    return (spaceneeded <= freespace);
 }
 
 // given a drive letter (ending in a slash), return the label for that drive

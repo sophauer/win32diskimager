@@ -23,8 +23,29 @@ Requirements:
 1. Now using QT 5.7/MinGW 5.3.  
 
 Short Version:
-1. Install the Qt Full SDK and use QT Creator to build.  
+1. Install the Qt Full SDK and use QT Creator to build.
    See DEVEL.txt for details
+
+Portable version (no installation needed):
+1. Install Visual Studio 2022 (or its Build Tools) with the C++ workload and
+   a 64-bit MSVC build of Qt 6.
+2. set QTDIR=C:\path\to\Qt\6.x.x\msvc2022_64
+   build-portable.bat
+3. Copy dist\Win32DiskImager-portable (or unzip
+   dist\Win32DiskImager-portable.zip) anywhere and run Win32DiskImager.exe.
+   Settings are kept in Win32DiskImager.ini next to the executable; nothing
+   is written to the registry.
+
+Image files on a NAS / network share:
+The image file may be on a network share, also on a network drive mapped
+only for the normal (non-elevated) user, e.g. Z:\images\pi.img. Windows
+hides such drives from programs run as administrator, so when "Browse" is
+clicked, Win32DiskImager connects the user's mapped network drives for
+itself too (same letter, same share, not saved in the user profile) and
+the dialog lists them; they are disconnected again when it exits. If
+Windows has no saved password for a share, it asks for one. The path can
+also be typed or pasted into the image file box, or the image file dropped
+on Win32DiskImager.exe.
 
 =============
 New Features:

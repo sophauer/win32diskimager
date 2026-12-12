@@ -44,7 +44,7 @@ typedef struct _DEVICE_NUMBER
 // IOCTL control code
 #define IOCTL_STORAGE_QUERY_PROPERTY   CTL_CODE(IOCTL_STORAGE_BASE, 0x0500, METHOD_BUFFERED, FILE_ANY_ACCESS)
 
-HANDLE getHandleOnFile(LPCWSTR filelocation, DWORD access);
+HANDLE getHandleOnFile(const QString &filelocation, DWORD access);
 HANDLE getHandleOnDevice(int device, DWORD access);
 HANDLE getHandleOnVolume(int volume, DWORD access);
 QString getDriveLabel(const char *drv);
@@ -57,7 +57,7 @@ char *readSectorDataFromHandle(HANDLE handle, unsigned long long startsector, un
 bool writeSectorDataToHandle(HANDLE handle, char *data, unsigned long long startsector, unsigned long long numsectors, unsigned long long sectorsize);
 unsigned long long getNumberOfSectors(HANDLE handle, unsigned long long *sectorsize);
 unsigned long long getFileSizeInSectors(HANDLE handle, unsigned long long sectorsize);
-bool spaceAvailable(char *location, unsigned long long spaceneeded);
+bool spaceAvailable(const QString &directory, unsigned long long spaceneeded);
 bool checkDriveType(char *name, ULONG *pid);
 
 #endif // DISK_H

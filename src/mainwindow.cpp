@@ -38,6 +38,7 @@
 #include "disk.h"
 #include "mainwindow.h"
 #include "elapsedtimer.h"
+#include "userfileaccess.h"
 
 MainWindow* MainWindow::instance = NULL;
 
@@ -118,12 +119,20 @@ MainWindow::~MainWindow()
     {
        cboxHashType->clear();
     }
+    disconnectNetworkDrives(connectedNetworkDrives);
 }
 
 
+// Portable: the settings are kept in an INI file next to the executable,
+// not in the registry, so the program leaves nothing behind on the computer.
+static QString settingsFilePath()
+{
+    return QCoreApplication::applicationDirPath() + "/Win32DiskImager.ini";
+}
+
 void MainWindow::saveSettings()
 {
-    QSettings userSettings("HKEY_CURRENT_USER\\Software\\Win32DiskImager", QSettings::NativeFormat);
+    QSettings userSettings(settingsFilePath(), QSettings::IniFormat);
     userSettings.beginGroup("Settings");
     userSettings.setValue("ImageDir", myHomeDir);
     userSettings.setValue("FileType", myFileType);
@@ -132,7 +141,7 @@ void MainWindow::saveSettings()
 
 void MainWindow::loadSettings()
 {
-    QSettings userSettings("HKEY_CURRENT_USER\\Software\\Win32DiskImager", QSettings::NativeFormat);
+    QSettings userSettings(settingsFilePath(), QSettings::IniFormat);
     userSettings.beginGroup("Settings");
     myHomeDir = userSettings.value("ImageDir").toString();
     myFileType = userSettings.value("FileType").toString();
@@ -167,12 +176,13 @@ void MainWindow::setReadWriteButtonState()
 {
     bool fileSelected = !(leFile->text().isEmpty());
     bool deviceSelected = (cboxDevice->count() > 0);
-    QFileInfo fi(leFile->text());
+    // also finds image files on the user's NAS / network drives
+    ImageFileInfo fi = getImageFileInfo(leFile->text());
 
     // set read and write buttons according to status of file/device
-    bRead->setEnabled(deviceSelected && fileSelected && (fi.exists() ? fi.isWritable() : true));
-    bWrite->setEnabled(deviceSelected && fileSelected && fi.isReadable());
-    bVerify->setEnabled(deviceSelected && fileSelected && fi.isReadable());
+    bRead->setEnabled(deviceSelected && fileSelected && (fi.exists ? fi.writable : true));
+    bWrite->setEnabled(deviceSelected && fileSelected && fi.readable);
+    bVerify->setEnabled(deviceSelected && fileSelected && fi.readable);
 }
 
 void MainWindow::closeEvent(QCloseEvent *event)
@@ -212,6 +222,12 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::on_tbBrowse_clicked()
 {
+    // Make the user's mapped network drives (e.g. a NAS as Z:), hidden from
+    // this elevated program, show up in the dialog too.
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    connectedNetworkDrives += connectUserNetworkDrives((HWND)winId(), &declinedNetworkDrives);
+    QApplication::restoreOverrideCursor();
+
     // Use the location of already entered file
     QString fileLocation = leFile->text();
     QFileInfo fileinfo(fileLocation);
@@ -267,19 +283,44 @@ void MainWindow::on_bHashCopy_clicked()
 }
 
 // generates the hash
-void MainWindow::generateHash(char *filename, int hashish)
+void MainWindow::generateHash(const QString &filename, int hashish)
 {
     hashLabel->setText(tr("Generating..."));
     QApplication::processEvents();
 
     QCryptographicHash filehash((QCryptographicHash::Algorithm)hashish);
 
+    // read through a Windows handle, so that image files on the user's NAS /
+    // network drives can be hashed too (see userfileaccess.h)
+    HANDLE hHashFile = getHandleOnFile(filename, GENERIC_READ);
+    if (hHashFile == INVALID_HANDLE_VALUE)
+    {
+        hashLabel->clear();
+        return;
+    }
+
     // may take a few secs - display a wait cursor
     QApplication::setOverrideCursor(QCursor(Qt::WaitCursor));
 
-    QFile file(filename);
-    file.open(QFile::ReadOnly);
-    filehash.addData(&file);
+    QByteArray buffer(1024 * 1024, Qt::Uninitialized);
+    DWORD bytesRead = 0;
+    BOOL readOk;
+    while ((readOk = ReadFile(hHashFile, buffer.data(), (DWORD)buffer.size(), &bytesRead, NULL)) && bytesRead > 0)
+    {
+        filehash.addData(QByteArrayView(buffer.constData(), bytesRead));
+    }
+    DWORD readError = readOk ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(hHashFile);
+    if (!readOk)
+    {
+        QApplication::restoreOverrideCursor();
+        hashLabel->clear();
+        // same (already translated) message as in disk.cpp
+        QMessageBox::critical(this, QObject::tr("Read Error"),
+                              QObject::tr("An error occurred when attempting to read data from handle.\n"
+                                          "Error %1: %2").arg(readError).arg(qt_error_string(readError)));
+        return;
+    }
 
     QByteArray hash = filehash.result();
 
@@ -327,9 +368,10 @@ void MainWindow::on_bWrite_clicked()
     bool passfail = true;
     if (!leFile->text().isEmpty())
     {
-        QFileInfo fileinfo(leFile->text());
-        if (fileinfo.exists() && fileinfo.isFile() &&
-                fileinfo.isReadable() && (fileinfo.size() > 0) )
+        // also finds image files on the user's NAS / network drives
+        ImageFileInfo fileinfo = getImageFileInfo(leFile->text());
+        if (fileinfo.exists && fileinfo.isFile &&
+                fileinfo.readable && (fileinfo.size > 0) )
         {
             if (leFile->text().at(0) == cboxDevice->currentText().at(1))
             {
@@ -387,7 +429,7 @@ void MainWindow::on_bWrite_clicked()
                 setReadWriteButtonState();
                 return;
             }
-            hFile = getHandleOnFile(LPCWSTR(leFile->text().data()), GENERIC_READ);
+            hFile = getHandleOnFile(leFile->text(), GENERIC_READ);
             if (hFile == INVALID_HANDLE_VALUE)
             {
                 removeLockOnVolume(hVolume);
@@ -566,17 +608,17 @@ void MainWindow::on_bWrite_clicked()
                 passfail = false;
             }
         }
-        else if (!fileinfo.exists() || !fileinfo.isFile())
+        else if (!fileinfo.exists || !fileinfo.isFile)
         {
             QMessageBox::critical(this, tr("File Error"), tr("The selected file does not exist."));
             passfail = false;
         }
-        else if (!fileinfo.isReadable())
+        else if (!fileinfo.readable)
         {
             QMessageBox::critical(this, tr("File Error"), tr("You do not have permision to read the selected file."));
             passfail = false;
         }
-        else if (fileinfo.size() == 0)
+        else if (fileinfo.size == 0)
         {
             QMessageBox::critical(this, tr("File Error"), tr("The specified file contains no data."));
             passfail = false;
@@ -619,7 +661,8 @@ void MainWindow::on_bRead_clicked()
             return;
         }
         // confirm overwrite if the dest. file already exists
-        if (fileinfo.exists())
+        // (also on the user's NAS / network drives, which QFileInfo cannot see here)
+        if (getImageFileInfo(myFile).exists)
         {
             if (QMessageBox::warning(this, tr("Confirm Overwrite"), tr("Are you sure you want to overwrite the specified file?"),
                                      QMessageBox::Yes|QMessageBox::No, QMessageBox::No) == QMessageBox::No)
@@ -663,7 +706,7 @@ void MainWindow::on_bRead_clicked()
             setReadWriteButtonState();
             return;
         }
-        hFile = getHandleOnFile(LPCWSTR(myFile.data()), GENERIC_WRITE);
+        hFile = getHandleOnFile(myFile, GENERIC_WRITE);
         if (hFile == INVALID_HANDLE_VALUE)
         {
             removeLockOnVolume(hVolume);
@@ -714,7 +757,7 @@ void MainWindow::on_bRead_clicked()
         {
             spaceneeded = (unsigned long long)(numsectors - filesize) * (unsigned long long)(sectorsize);
         }
-        if (!spaceAvailable(myFile.left(3).replace(QChar('/'), QChar('\\')).toLatin1().data(), spaceneeded))
+        if (!spaceAvailable(QFileInfo(myFile).absolutePath(), spaceneeded))
         {
             QMessageBox::critical(this, tr("Write Error"), tr("Disk is not large enough for the specified image."));
             removeLockOnVolume(hVolume);
@@ -824,9 +867,10 @@ void MainWindow::on_bVerify_clicked()
     bool passfail = true;
     if (!leFile->text().isEmpty())
     {
-        QFileInfo fileinfo(leFile->text());
-        if (fileinfo.exists() && fileinfo.isFile() &&
-                fileinfo.isReadable() && (fileinfo.size() > 0) )
+        // also finds image files on the user's NAS / network drives
+        ImageFileInfo fileinfo = getImageFileInfo(leFile->text());
+        if (fileinfo.exists && fileinfo.isFile &&
+                fileinfo.readable && (fileinfo.size > 0) )
         {
             if (leFile->text().at(0) == cboxDevice->currentText().at(1))
             {
@@ -869,7 +913,7 @@ void MainWindow::on_bVerify_clicked()
                 setReadWriteButtonState();
                 return;
             }
-            hFile = getHandleOnFile(LPCWSTR(leFile->text().data()), GENERIC_READ);
+            hFile = getHandleOnFile(leFile->text(), GENERIC_READ);
             if (hFile == INVALID_HANDLE_VALUE)
             {
                 removeLockOnVolume(hVolume);
@@ -1061,17 +1105,17 @@ void MainWindow::on_bVerify_clicked()
             }
 
         }
-        else if (!fileinfo.exists() || !fileinfo.isFile())
+        else if (!fileinfo.exists || !fileinfo.isFile)
         {
             QMessageBox::critical(this, tr("File Error"), tr("The selected file does not exist."));
             passfail = false;
         }
-        else if (!fileinfo.isReadable())
+        else if (!fileinfo.readable)
         {
             QMessageBox::critical(this, tr("File Error"), tr("You do not have permision to read the selected file."));
             passfail = false;
         }
-        else if (fileinfo.size() == 0)
+        else if (fileinfo.size == 0)
         {
             QMessageBox::critical(this, tr("File Error"), tr("The specified file contains no data."));
             passfail = false;
@@ -1205,9 +1249,9 @@ bool MainWindow::nativeEvent(const QByteArray &type, void *vMsg, long long *resu
 
 void MainWindow::updateHashControls()
 {
-    QFileInfo fileinfo(leFile->text());
-    bool validFile = (fileinfo.exists() && fileinfo.isFile() &&
-                      fileinfo.isReadable() && (fileinfo.size() >0));
+    ImageFileInfo fileinfo = getImageFileInfo(leFile->text());
+    bool validFile = (fileinfo.exists && fileinfo.isFile &&
+                      fileinfo.readable && (fileinfo.size >0));
 
     bHashCopy->setEnabled(false);
     hashLabel->clear();
@@ -1233,6 +1277,6 @@ void MainWindow::on_cboxHashType_IdxChg()
 
 void MainWindow::on_bHashGen_clicked()
 {
-    generateHash(leFile->text().toLatin1().data(),cboxHashType->currentData().toInt());
+    generateHash(leFile->text(),cboxHashType->currentData().toInt());
 
 }

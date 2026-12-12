@@ -34,9 +34,15 @@ int main(int argc, char *argv[])
     app.setApplicationDisplayName(VER);
     app.setAttribute(Qt::AA_UseDesktopOpenGL);
 
+    // The program's translations are built into the executable (translations.qrc),
+    // so they work wherever the portable program is started from.
     QTranslator translator;
-    if (translator.load("translations/diskimager_" + QLocale::system().name()))
+    if (translator.load(QLocale(), "diskimager", "_", ":/lang"))
         app.installTranslator(&translator);
+    // Qt's own texts (standard buttons, file dialog), deployed next to the executable.
+    QTranslator qtTranslator;
+    if (qtTranslator.load(QLocale(), "qt", "_", QCoreApplication::applicationDirPath() + "/translations"))
+        app.installTranslator(&qtTranslator);
 
     MainWindow* mainwindow = MainWindow::getInstance();
     mainwindow->show();

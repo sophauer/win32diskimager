@@ -85,10 +85,14 @@ private:
         QElapsedTimer update_timer;
         ElapsedTimer *elapsed_timer = NULL;
         QClipboard *clipboard;
-        void generateHash(char *filename, int hashish);
+        void generateHash(const QString &filename, int hashish);
         QString myHomeDir;
         QString myFileType;
         QStringList myFileTypeList;
+        // the user's network drives (e.g. a NAS as Z:) connected for the
+        // Browse dialog, and those the user declined to log on to
+        QStringList connectedNetworkDrives;
+        QStringList declinedNetworkDrives;
 };
 
 #endif // MAINWINDOW_H
